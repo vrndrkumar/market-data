@@ -1,0 +1,12 @@
+[Unit]
+Description=Run market-data end-of-day job (weekdays after close)
+
+[Timer]
+# Server clock is IST. Fires 15:45 IST, Monday-Friday. Persistent=true runs a
+# missed job on next boot (e.g. if the box was down at 15:45).
+OnCalendar=Mon-Fri 15:45:00
+Persistent=true
+Unit=market-data-eod.service
+
+[Install]
+WantedBy=timers.target

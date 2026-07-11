@@ -1,0 +1,8 @@
+{
+  "access_token": "<your access token>",
+  "userId": "XV00439",
+  "apiKey": "<api-key>",
+  "secretKey": "<secret key>",
+  "maxRequestsPerSecond": 3,
+  "maxRetries": 5
+}

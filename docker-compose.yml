@@ -1,0 +1,30 @@
+# Two long-lived processes sharing one TimescaleDB:
+#   engine  -> ingests ticks, builds candles, self-heals & recovers
+#   api     -> serves candles for any timeframe (live + historical)
+# Both auto-restart; recovery on boot rebuilds the current session from ticks.
+services:
+  migrate:
+    build: .
+    env_file: .env
+    command: ["node", "src/migrate.js"]
+    restart: "no"
+
+  engine:
+    build: .
+    env_file: .env
+    command: ["node", "src/index.js"]
+    restart: always
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    build: .
+    env_file: .env
+    command: ["node", "src/api.js"]
+    restart: always
+    ports:
+      - "8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully

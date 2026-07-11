@@ -1,0 +1,24 @@
+{
+  "name": "market-data",
+  "version": "1.0.0",
+  "description": "Symbol-agnostic real-time candle engine for indices + option chains on TimescaleDB",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "engine": "node src/index.js",
+    "api": "node src/api.js",
+    "migrate": "node src/migrate.js",
+    "backfill": "node scripts/fyers_backfill.js",
+    "backfill-options": "node scripts/backfill_options.js",
+    "enrich-oi": "node scripts/enrich_oi.js",
+    "rollup": "node scripts/rollup.js",
+    "test": "node test/aggregator.test.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "fastify": "^4.28.1",
+    "pg": "^8.12.0",
+    "ws": "^8.18.0"
+  }
+}

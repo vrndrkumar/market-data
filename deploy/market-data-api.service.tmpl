@@ -1,0 +1,18 @@
+[Unit]
+Description=market-data candle API
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__NODE__ src/api.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

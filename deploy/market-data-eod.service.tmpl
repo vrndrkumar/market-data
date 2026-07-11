@@ -1,0 +1,11 @@
+[Unit]
+Description=market-data end-of-day candle finalize + verify
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__NODE__ src/eod.js
+Environment=NODE_ENV=production

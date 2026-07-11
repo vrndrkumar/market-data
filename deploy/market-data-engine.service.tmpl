@@ -1,0 +1,19 @@
+[Unit]
+Description=market-data candle engine (ingest + candle projection)
+After=network-online.target
+Wants=network-online.target
+# don't give up: keep restarting no matter how often it crashes
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__NODE__ src/index.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target
