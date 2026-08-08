@@ -8,9 +8,20 @@ import { config } from './config.js';
 import { log } from './logger.js';
 import { pool, query } from './db.js';
 import { Projector, sessionStart } from './projector.js';
+import { isTradingDay } from './session.js';
 
 async function main() {
   const now = new Date();
+
+  // Non-trading day (weekend / mock-session day): nothing authoritative to
+  // recompute. Skip cleanly unless explicitly forced (EOD_FORCE=1).
+  const force = ['1', 'true', 'yes'].includes(String(process.env.EOD_FORCE || '').toLowerCase());
+  if (!isTradingDay(now) && !force) {
+    log.info('eod skipped: non-trading day', { date: now.toISOString() });
+    await pool.end();
+    process.exit(0);
+  }
+
   const start = sessionStart(now, config.session.start, config.session.tz);
 
   // Full-session recompute; finalizeBefore = now => every elapsed bucket final.

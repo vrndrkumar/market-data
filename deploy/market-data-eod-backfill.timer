@@ -1,0 +1,13 @@
+[Unit]
+Description=Run EOD index+option Fyers 1m backfill (weekdays after close)
+
+[Timer]
+# Server clock is IST. 16:00 IST, Mon-Fri (after the 15:30 close). Staggered
+# before the stock EOD (16:30) so the two Fyers jobs don't share the rate limit.
+OnCalendar=Mon-Fri 16:00:00
+# Persistent=false: never auto-run a missed occurrence on enable/boot.
+Persistent=false
+Unit=market-data-eod-backfill.service
+
+[Install]
+WantedBy=timers.target

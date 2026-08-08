@@ -20,9 +20,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { getAccessToken } from '../src/fyers_auth.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const BACKFILL = join(__dir, 'fyers_backfill.js');
+let ACCESS_TOKEN = ''; // fetched once from MySQL, passed to every worker
 
 // ---- scope ------------------------------------------------------------------
 const UNIVERSE = {
@@ -80,7 +82,7 @@ function runOne(symbol) {
   const res = spawnSync(
     process.execPath,
     [BACKFILL, '--symbol', symbol, '--from', from, '--to', to, '--resolution', resolution, '--oi', '--config', config],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', env: { ...process.env, FYERS_ACCESS_TOKEN: ACCESS_TOKEN } },
   );
   const out = (res.stdout || '') + (res.stderr || '');
   let downloaded = 0, upserted = 0;
@@ -114,6 +116,9 @@ async function main() {
     return;
   }
   await pool.end(); // children open their own connections
+
+  ACCESS_TOKEN = await getAccessToken(); // fresh Fyers token for this run
+  log('fyers token loaded', { len: ACCESS_TOKEN.length });
 
   let done = 0, ok = 0, withData = 0, failed = 0, consecutiveFail = 0;
   let totDl = 0, totUp = 0;

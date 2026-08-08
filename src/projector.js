@@ -70,6 +70,7 @@ export class Projector {
         tick_count = EXCLUDED.tick_count,
         is_final   = EXCLUDED.is_final,
         updated_at = now()
+      WHERE candles_1m.confirmed IS NOT TRUE
       `,
       [fromTs.toISOString(), toTs.toISOString(), finalizeBeforeTs.toISOString(), readFrom.toISOString()],
     );

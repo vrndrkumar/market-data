@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Market Data Platform — User Guide</title>
+<style>
+  :root{
+    --bg:#0f172a; --panel:#ffffff; --ink:#1e293b; --muted:#64748b;
+    --accent:#2563eb; --accent2:#0ea5e9; --ok:#16a34a; --warn:#d97706; --bad:#dc2626;
+    --code:#0b1220; --codeink:#e2e8f0; --line:#e2e8f0; --chip:#eff6ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       color:var(--ink);background:#f1f5f9;line-height:1.6}
+  header{background:linear-gradient(135deg,#1e3a8a,#0ea5e9);color:#fff;padding:48px 24px}
+  header .wrap{max-width:960px;margin:0 auto}
+  header h1{margin:0 0 8px;font-size:34px;letter-spacing:-.5px}
+  header p{margin:0;opacity:.9;font-size:17px}
+  .wrap{max-width:960px;margin:0 auto;padding:0 24px}
+  main{padding:32px 0 80px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px 28px;margin:22px 0;
+          box-shadow:0 1px 2px rgba(15,23,42,.04)}
+  h2{font-size:23px;margin:0 0 6px;color:#0f172a}
+  h2 .num{display:inline-block;background:var(--accent);color:#fff;border-radius:8px;width:30px;height:30px;
+          text-align:center;line-height:30px;font-size:15px;margin-right:10px}
+  h3{font-size:17px;margin:22px 0 6px;color:#0f172a}
+  p{margin:8px 0}
+  code{background:var(--chip);color:#1e3a8a;padding:2px 6px;border-radius:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px}
+  pre{background:var(--code);color:var(--codeink);padding:14px 16px;border-radius:10px;overflow:auto;font-size:13px;
+      font-family:ui-monospace,Menlo,Consolas,monospace;line-height:1.5}
+  pre .k{color:#7dd3fc}.pre .s{color:#86efac}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14.5px}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+  th{background:#f8fafc;font-weight:600}
+  .tip,.warn,.note{border-radius:10px;padding:12px 16px;margin:14px 0;font-size:14.5px}
+  .tip{background:#f0fdf4;border:1px solid #bbf7d0}
+  .warn{background:#fffbeb;border:1px solid #fde68a}
+  .note{background:#eff6ff;border:1px solid #bfdbfe}
+  .tip b{color:var(--ok)}.warn b{color:var(--warn)}.note b{color:var(--accent)}
+  .toc{columns:2;font-size:14.5px}
+  .toc a{color:var(--accent);text-decoration:none}
+  .pill{display:inline-block;background:var(--chip);color:#1e3a8a;border:1px solid #bfdbfe;border-radius:999px;
+        padding:2px 10px;font-size:12.5px;margin:2px}
+  .kv{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:14.5px;margin:10px 0}
+  .kv div:nth-child(odd){color:var(--muted);font-weight:600}
+  .big{font-size:16px}
+  .analogy{background:linear-gradient(135deg,#eff6ff,#f0f9ff);border:1px dashed #93c5fd;border-radius:12px;padding:16px 18px;margin:14px 0}
+  footer{color:var(--muted);text-align:center;padding:30px;font-size:13px}
+  .step{display:flex;gap:14px;align-items:flex-start;margin:12px 0}
+  .step .n{flex:0 0 28px;height:28px;background:var(--accent2);color:#fff;border-radius:50%;text-align:center;line-height:28px;font-weight:700}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>📈 Market Data Platform — User Guide</h1>
+  <p>Candle data for indices, options &amp; stocks — how everything works, in plain language.</p>
+</div></header>
+
+<div class="wrap"><main>
+
+<section>
+  <h2>What is this?</h2>
+  <p class="big">A service that stores and serves <b>candle (OHLC) data</b> — the open, high, low, close and volume of prices over time — for NSE/BSE <b>indices</b> (NIFTY, BANKNIFTY, SENSEX), their <b>options</b>, and ~2,000 <b>stocks</b>.</p>
+  <p>You ask it for candles at any timeframe (1&nbsp;minute up to monthly) and it returns them instantly. Two things happen behind the scenes:</p>
+  <div class="kv">
+    <div>Live (market hours)</div><div>Candles are built in real time from the live price feed.</div>
+    <div>Historical &amp; nightly</div><div>Data is pulled from Fyers and stored, and refreshed automatically after the market closes.</div>
+  </div>
+  <p>Everything is reached at one address: <code>https://data.vtrader.in</code></p>
+  <h3>Contents</h3>
+  <div class="toc">
+    <a href="#symbols">1. How to name a symbol</a><br>
+    <a href="#timeframes">2. Timeframes you can ask for</a><br>
+    <a href="#getcandles">3. Getting candle data (with examples)</a><br>
+    <a href="#job">4. What is a "Job" and a jobId?</a><br>
+    <a href="#fill">5. Manually filling data</a><br>
+    <a href="#monitor">6. Checking a job &amp; the error report</a><br>
+    <a href="#schedule">7. What runs automatically</a><br>
+    <a href="#faq">8. FAQ &amp; troubleshooting</a>
+  </div>
+</section>
+
+<section id="symbols">
+  <h2><span class="num">1</span>How to name a symbol</h2>
+  <p>Every request needs a <b>symbol</b>. There are three kinds:</p>
+  <table>
+    <tr><th>Kind</th><th>How you write it</th><th>Examples</th></tr>
+    <tr><td><b>Index</b></td><td>The plain name</td><td><code>NIFTY</code>, <code>BANKNIFTY</code>, <code>SENSEX</code></td></tr>
+    <tr><td><b>Option</b></td><td><code>UNDERLYING_DDMONYY_TYPE_STRIKE</code></td><td><code>NIFTY_28JUL26_PE_24500</code>, <code>SENSEX_16JUL26_PE_76200</code></td></tr>
+    <tr><td><b>Stock</b></td><td>The trading code (ends with <code>-EQ</code>)</td><td><code>TCS-EQ</code>, <code>SBIN-EQ</code>, <code>20MICRONS-EQ</code></td></tr>
+  </table>
+  <div class="note"><b>Note:</b> Options carry an extra field <code>oi</code> (open interest). Indices have no volume from the live feed but do from the nightly refresh. Stocks have real volume.</div>
+</section>
+
+<section id="timeframes">
+  <h2><span class="num">2</span>Timeframes you can ask for</h2>
+  <p>Use the <code>frequency</code> value (matches the old API):</p>
+  <table>
+    <tr><th>You want</th><th>frequency</th><th>Available for</th></tr>
+    <tr><td>1 minute</td><td><code>1</code></td><td>Indices, Options</td></tr>
+    <tr><td>5 / 15 / 30 minute</td><td><code>5</code> / <code>15</code> / <code>30</code></td><td>Indices, Options (15m+ for Stocks)</td></tr>
+    <tr><td>1 hour</td><td><code>60</code></td><td>All</td></tr>
+    <tr><td>4 hour</td><td><code>240</code></td><td>All</td></tr>
+    <tr><td>1 day</td><td><code>D</code></td><td>All</td></tr>
+    <tr><td>1 week</td><td><code>1W</code></td><td>All</td></tr>
+    <tr><td>1 month</td><td><code>1M</code></td><td>All</td></tr>
+  </table>
+  <div class="warn"><b>Careful:</b> <code>1M</code> (capital M) means <b>monthly</b>. <code>1</code> means <b>1&nbsp;minute</b>. Stocks start at 15&nbsp;minutes — asking a stock for 1m/5m returns an empty list.</div>
+</section>
+
+<section id="getcandles">
+  <h2><span class="num">3</span>Getting candle data</h2>
+  <p>Open this in a browser or call it from your app. Pattern:</p>
+  <pre>https://data.vtrader.in/data/candle?symbol=<b>SYMBOL</b>&amp;from=<b>YYYY-MM-DD</b>&amp;to=<b>YYYY-MM-DD</b>&amp;frequency=<b>FREQ</b></pre>
+
+  <h3>Example — NIFTY 15-minute for one day</h3>
+  <pre>https://data.vtrader.in/data/candle?symbol=NIFTY&amp;from=2026-07-14&amp;to=2026-07-14&amp;frequency=15</pre>
+  <p>Response:</p>
+  <pre>{
+  "candles": [
+    {
+      "time": 1784000700,     <span style="color:#94a3b8">// start of the candle (epoch seconds)</span>
+      "open": 24068.0,
+      "high": 24094.0,
+      "low":  24050.55,
+      "close":24065.1,
+      "volume": 6517482,
+      "oi": null,             <span style="color:#94a3b8">// open interest (options only)</span>
+      "n": 0,                 <span style="color:#94a3b8">// ticks used (0 = from history)</span>
+      "final": true           <span style="color:#94a3b8">// true = closed candle</span>
+    }
+  ]
+}</pre>
+
+  <h3>More examples</h3>
+  <pre>Stock, hourly:      .../data/candle?symbol=TCS-EQ&amp;from=2026-06-01&amp;to=2026-06-30&amp;frequency=60
+Option, 5-minute:   .../data/candle?symbol=NIFTY_28JUL26_PE_24500&amp;from=2026-07-14&amp;to=2026-07-14&amp;frequency=5
+Index, daily:       .../data/candle?symbol=SENSEX&amp;from=2020-01-01&amp;to=2026-07-14&amp;frequency=D
+Index, weekly:      .../data/candle?symbol=NIFTY&amp;from=2024-01-01&amp;to=2024-12-31&amp;frequency=1W
+Index, monthly:     .../data/candle?symbol=NIFTY&amp;from=2020-01-01&amp;to=2024-12-31&amp;frequency=1M</pre>
+
+  <table>
+    <tr><th>Field</th><th>Meaning</th></tr>
+    <tr><td><code>time</code></td><td>When the candle starts, in epoch seconds.</td></tr>
+    <tr><td><code>open/high/low/close</code></td><td>Prices during that candle.</td></tr>
+    <tr><td><code>volume</code></td><td>Traded quantity in that candle.</td></tr>
+    <tr><td><code>oi</code></td><td>Open interest — options only; <code>null</code> otherwise.</td></tr>
+    <tr><td><code>n</code></td><td>How many live ticks built it. <code>0</code> = it came from history.</td></tr>
+    <tr><td><code>final</code></td><td><code>true</code> = the candle is closed/finished; <code>false</code> = still forming (current one).</td></tr>
+  </table>
+</section>
+
+<section id="job">
+  <h2><span class="num">4</span>What is a "Job" and a <code>jobId</code>?</h2>
+  <div class="analogy">
+    <p class="big" style="margin-top:0">🎫 <b>Think of it like a token at a service counter.</b></p>
+    <p>Getting candles is instant. But <b>filling</b> data (fetching it from Fyers and saving it) can take seconds to minutes — sometimes thousands of contracts. So when you ask the system to fill, it doesn't make you wait. It <b>starts the work in the background</b> and immediately gives you a <b>jobId</b> — your token number.</p>
+    <p style="margin-bottom:0">You then use that number to ask <b>"is my job done? how did it go?"</b> — anytime.</p>
+  </div>
+  <div class="step"><div class="n">1</div><div>You send a fill request → you get back <code>{ "jobId": 7 }</code>.</div></div>
+  <div class="step"><div class="n">2</div><div>The system works in the background (fetching &amp; saving).</div></div>
+  <div class="step"><div class="n">3</div><div>You check <code>GET /fill/7</code> whenever you like → it shows <code>running</code> or <code>completed</code> with a summary.</div></div>
+  <p>So <code>jobId</code> is just the <b>ID of that background task</b>. Every fill you start gets its own number, and they're all kept in a history list so you can review past runs.</p>
+</section>
+
+<section id="fill">
+  <h2><span class="num">5</span>Manually filling data</h2>
+  <p>Use this whenever data is missing or you want to (re)load a symbol/date range — from a UI button or from Postman. You <b>POST</b> a small JSON request:</p>
+  <pre>POST https://data.vtrader.in/fill
+Header:  x-api-key: &lt;your key&gt;
+Header:  content-type: application/json
+
+{
+  "from": "2026-07-01",
+  "to":   "2026-07-14",
+  "symbol": "NIFTY"
+}</pre>
+  <p>You get back a token:</p>
+  <pre>{ "jobId": 7, "status": "queued", "poll": "/fill/7" }</pre>
+
+  <h3>All the options you can send</h3>
+  <table>
+    <tr><th>Field</th><th>Meaning</th><th>Default</th></tr>
+    <tr><td><code>from</code>, <code>to</code></td><td>Date range, <code>YYYY-MM-DD</code></td><td>required</td></tr>
+    <tr><td><code>symbol</code></td><td>Index, option contract, or stock (see §1)</td><td>required</td></tr>
+    <tr><td><code>overwrite</code></td><td><code>true</code> = replace existing data</td><td><code>true</code></td></tr>
+    <tr><td><code>onlyMissing</code></td><td><code>true</code> = fill only gaps, never overwrite</td><td><code>false</code></td></tr>
+    <tr><td><code>options</code></td><td><code>true</code> = treat the symbol as an index and fill its <b>option chain</b></td><td><code>false</code></td></tr>
+    <tr><td><code>expiry</code></td><td><code>all-remaining</code> / <code>current-month</code> / a date like <code>28JUL26</code></td><td>all-remaining</td></tr>
+    <tr><td><code>band</code></td><td>How many strikes above &amp; below ATM (the money)</td><td><code>20</code></td></tr>
+  </table>
+
+  <h3>Copy-paste examples (Postman or curl)</h3>
+  <pre><span style="color:#94a3b8"># 1) Refill a NIFTY index range</span>
+{ "from":"2026-07-10", "to":"2026-07-14", "symbol":"NIFTY" }
+
+<span style="color:#94a3b8"># 2) Fill one option contract</span>
+{ "from":"2026-06-01", "to":"2026-06-30", "symbol":"SENSEX_16JUL26_PE_76200" }
+
+<span style="color:#94a3b8"># 3) Fill a whole option chain — ATM ±20, every remaining expiry, with OI</span>
+{ "from":"2026-07-14", "to":"2026-07-14", "symbol":"NIFTY",
+  "options":true, "expiry":"all-remaining", "band":20 }
+
+<span style="color:#94a3b8"># 4) Only the current month's expiries, ATM ±10</span>
+{ "from":"2026-07-14", "to":"2026-07-14", "symbol":"BANKNIFTY",
+  "options":true, "expiry":"current-month", "band":10 }
+
+<span style="color:#94a3b8"># 5) A stock — fill only the missing days (don't overwrite)</span>
+{ "from":"2020-01-01", "to":"2026-07-14", "symbol":"TCS-EQ", "onlyMissing":true }</pre>
+
+  <p>Full curl for #3:</p>
+  <pre>curl -X POST https://data.vtrader.in/fill \
+  -H "content-type: application/json" \
+  -H "x-api-key: YOUR_KEY" \
+  -d '{"from":"2026-07-14","to":"2026-07-14","symbol":"NIFTY","options":true,"expiry":"all-remaining","band":20}'</pre>
+  <div class="tip"><b>Tip:</b> <code>overwrite:true</code> (default) is best when you want fresh, accurate data. Use <code>onlyMissing:true</code> when you only want to patch gaps and keep what's already there.</div>
+</section>
+
+<section id="monitor">
+  <h2><span class="num">6</span>Checking a job &amp; the error report</h2>
+  <table>
+    <tr><th>What you want</th><th>Call this</th></tr>
+    <tr><td>Status &amp; summary of one job</td><td><code>GET /fill/7</code></td></tr>
+    <tr><td>List of recent runs (history)</td><td><code>GET /fill/jobs?limit=20</code></td></tr>
+    <tr><td><b>Error report</b> (bad symbols &amp; reasons)</td><td><code>GET /fill/7/report</code></td></tr>
+    <tr><td>Only the invalid symbols</td><td><code>GET /fill/7/symbols?status=invalid</code></td></tr>
+  </table>
+
+  <h3>A finished job looks like this</h3>
+  <pre>{
+  "id": 7, "status": "completed",
+  "params": { "symbol":"NIFTY", "options":true, "band":20, ... },
+  "total": 246, "with_data": 240, "no_data": 4, "invalid": 2, "failed": 0,
+  "upserted": 92160,
+  "summary": "total=246 ok=240 no_data=4 invalid=2 failed=0 upserted=92160 in 88.0s"
+}</pre>
+  <div class="kv">
+    <div>total</div><div>How many symbols were targeted.</div>
+    <div>with_data</div><div>Returned candles successfully.</div>
+    <div>no_data</div><div>Valid symbol, but no candles in that range (e.g. a holiday, or before listing).</div>
+    <div>invalid</div><div>Fyers rejected the symbol ("invalid symbol") — usually a wrong code/mapping.</div>
+    <div>failed</div><div>An error occurred (network etc.).</div>
+    <div>upserted</div><div>Rows written to the database.</div>
+  </div>
+
+  <h3>The error report — find bad symbols</h3>
+  <pre>GET /fill/7/report
+
+{
+  "counts": [ {"status":"ok","n":240}, {"status":"invalid","n":2}, {"status":"no_data","n":4} ],
+  "problems": [
+    { "symbol":"XYZ-EQ", "fy_symbol":"NSE:XYZ-EQ", "status":"invalid",
+      "error":"Fyers request failed (status 422, msg=Invalid symbol provided)" }
+  ]
+}</pre>
+  <div class="tip"><b>This is your "which symbols are wrong" list.</b> Anything under <code>invalid</code> means the code doesn't match Fyers' format — fix the mapping in your master and refill.</div>
+</section>
+
+<section id="schedule">
+  <h2><span class="num">7</span>What runs automatically</h2>
+  <table>
+    <tr><th>When (IST)</th><th>What happens</th></tr>
+    <tr><td>Live, 09:15–15:30</td><td>Index &amp; option candles build in real time from the feed; higher timeframes refresh every minute.</td></tr>
+    <tr><td>16:00, Mon–Fri</td><td>Index + option day is corrected to Fyers' accurate 1-minute (adds volume &amp; OI), for ATM±20 across all remaining expiries.</td></tr>
+    <tr><td>16:30, Mon–Fri</td><td>Stocks: today's 15-minute bars are fetched and the stock rollups refreshed.</td></tr>
+  </table>
+  <div class="note"><b>So you normally don't fill anything manually</b> — it happens on its own. The manual fill (§5) is for one-off gaps, corrections, or loading history.</div>
+</section>
+
+<section id="faq">
+  <h2><span class="num">8</span>FAQ &amp; troubleshooting</h2>
+
+  <h3>Some stocks already show today's data even though the job runs at 4 pm?</h3>
+  <p>That's fine. Fyers provides intraday bars in near-real-time, and the 4 pm job is just the <b>automatic</b> schedule — data can be filled any time (a manual/test fill, or an earlier run). To see exactly when a stock was filled and its coverage, use the queries your admin has (min/max date and <code>updated_at</code> per symbol).</p>
+
+  <h3>How do I find stocks with NO history at all?</h3>
+  <p>Ask your admin to run the "zero-data" check — it lists every stock that has no candles yet (usually because the code didn't match Fyers). Those are the ones to fix and refill.</p>
+
+  <h3>A fill returned <code>invalid</code> — what now?</h3>
+  <p>Open <code>GET /fill/&lt;jobId&gt;/report</code>. Each invalid symbol shows the Fyers reason. Correct the symbol code (format is <code>NAME-EQ</code> for stocks) and refill just that symbol.</p>
+
+  <h3>I asked a stock for 1-minute and got nothing.</h3>
+  <p>Stocks are stored at <b>15-minute</b> granularity and up. Use <code>frequency=15</code> or higher for stocks.</p>
+
+  <h3>Weekly/monthly timestamps look different from Fyers.</h3>
+  <p>Weekly candles start on Monday and monthly on the 1st (Indian calendar). The prices match; only the label time differs slightly. This is normal.</p>
+
+  <h3>Do I need an API key?</h3>
+  <p>Reading candles: no. <b>Filling data (POST /fill): yes</b> — send header <code>x-api-key: &lt;your key&gt;</code>. This protects the system from accidental or unwanted fills.</p>
+</section>
+
+</main></div>
+<footer>Market Data Platform · internal user guide · reads at <code>https://data.vtrader.in</code></footer>
+</body>
+</html>

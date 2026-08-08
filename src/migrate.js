@@ -8,7 +8,10 @@ import { config } from './config.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const sqlDir = join(__dir, '..', 'sql');
-const FILES = ['001_schema.sql', '002_functions.sql', '003_oi.sql', '004_rollup.sql'];
+const FILES = [
+  '001_schema.sql', '002_functions.sql', '003_oi.sql',
+  '004_rollup.sql', '005_stocks.sql', '006_fill_log.sql', '007_confirmed.sql',
+];
 
 async function ensureDatabase() {
   const admin = new pg.Client({

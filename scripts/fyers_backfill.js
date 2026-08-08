@@ -24,6 +24,7 @@
 import 'dotenv/config';
 import fs from 'node:fs';
 import pg from 'pg';
+import { getAccessToken } from '../src/fyers_auth.js';
 
 // ------------------------------------------------------------------ CLI ----
 function parseArgs(argv) {
@@ -52,11 +53,24 @@ const log = (msg, extra) =>
   console.log(JSON.stringify({ t: new Date().toISOString(), msg, ...(extra || {}) }));
 
 // --------------------------------------------------------- fyers config ----
-function loadFyersConfig(path) {
-  if (!fs.existsSync(path)) die(`config file not found: ${path} (see fyers.json.example)`);
-  const c = JSON.parse(fs.readFileSync(path, 'utf8'));
-  if (!c.access_token || !c.apiKey) die('config must include access_token and apiKey');
-  return c;
+// apiKey (app_id) is static -> env FYERS_API_KEY or fyers.json. The access_token
+// rotates daily and is NEVER hardcoded: it's passed down by a parent driver via
+// FYERS_ACCESS_TOKEN, or fetched fresh from MySQL. (Skipped for --dry-run.)
+async function loadFyersConfig(path, needToken = true) {
+  let c = {};
+  if (fs.existsSync(path)) { try { c = JSON.parse(fs.readFileSync(path, 'utf8')); } catch { /* ignore */ } }
+  const apiKey = process.env.FYERS_API_KEY || c.apiKey;
+  if (!apiKey) die('apiKey missing: set FYERS_API_KEY or apiKey in fyers.json');
+
+  let access_token = '';
+  if (needToken) {
+    access_token = process.env.FYERS_ACCESS_TOKEN || '';
+    if (!access_token) {
+      try { access_token = await getAccessToken(); }
+      catch (e) { die(`could not read Fyers access_token from DB: ${e.message}`); }
+    }
+  }
+  return { apiKey, access_token, maxRequestsPerSecond: c.maxRequestsPerSecond, maxRetries: c.maxRetries };
 }
 
 // ------------------------------------------------- symbol conversion -------
@@ -109,7 +123,7 @@ function toFyers(d, exchangeOverride) {
 
 // ------------------------------------------------ resolution / tables ------
 const DAILY = new Set(['D', '1D', '1W', '1M']);
-function resToTable(res) {
+function resToTable(res, prefix = '') {
   const map = {
     '5S': '5s', '10S': '10s', '15S': '15s', '30S': '30s', '45S': '45s',
     '1': '1m', '2': '2m', '3': '3m', '5': '5m', '10': '10m', '15': '15m',
@@ -118,7 +132,7 @@ function resToTable(res) {
   };
   const suf = map[res];
   if (!suf) die(`unsupported resolution: ${res}`);
-  return `candles_${suf}`;
+  return `${prefix}candles_${suf}`; // e.g. 'stock_' -> stock_candles_15m
 }
 const chunkDaysFor = (res) => (DAILY.has(res) ? 366 : 100);
 
@@ -299,14 +313,14 @@ async function updateOiOnly(table, instrumentId, candles) {
 
 // ------------------------------------------------------------------- main ---
 async function main() {
-  const cfg = loadFyersConfig(args.config);
+  const cfg = await loadFyersConfig(args.config, !args.dryRun);
   const rps = Number(cfg.maxRequestsPerSecond || 3);
   const minIntervalMs = Math.ceil(1000 / rps);
   const maxRetries = Number(cfg.maxRetries || 5);
 
   const desc = parseInternal(args.symbol);
   const fySymbol = args['fy-symbol'] || toFyers(desc, args.exchange);
-  const table = resToTable(args.resolution);
+  const table = resToTable(args.resolution, args['table-prefix'] || '');
   const from = parseDay(args.from);
   const to = parseDay(args.to);
   if (to < from) die('--to is before --from');
@@ -368,14 +382,15 @@ async function main() {
   }
 
   const instrumentId = desc._id;
-  let totalCandles = 0, totalRows = 0, totalRetries = 0;
+  let totalCandles = 0, totalRows = 0, totalRetries = 0, invalidSeen = false;
   for (let i = 0; i < chunks.length; i++) {
     const ch = chunks[i];
     try {
-      const { candles, retries } = await fyersHistory({
+      const { candles, retries, invalidSymbol } = await fyersHistory({
         fySymbol, resolution: args.resolution, from: ch.from, to: ch.to,
         cont: args.cont, oi: args.oi, cfg, minIntervalMs, maxRetries,
       });
+      if (invalidSymbol) invalidSeen = true;
       const rows = args.oiOnly
         ? await updateOiOnly(table, instrumentId, candles)
         : await upsertCandles(table, instrumentId, candles, !args.noOverwrite, args.oi);
@@ -393,7 +408,8 @@ async function main() {
   log('backfill complete', {
     symbol: args.symbol, fyers: fySymbol, resolution: args.resolution, table,
     chunks: chunks.length, downloaded: totalCandles, upserted: totalRows,
-    retries: totalRetries, seconds: ((Date.now() - t0) / 1000).toFixed(1),
+    retries: totalRetries, invalid_symbol: invalidSeen && totalCandles === 0,
+    seconds: ((Date.now() - t0) / 1000).toFixed(1),
   });
   await pool.end();
 }

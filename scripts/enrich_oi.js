@@ -18,9 +18,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { getAccessToken } from '../src/fyers_auth.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const BACKFILL = join(__dir, 'fyers_backfill.js');
+let ACCESS_TOKEN = ''; // fetched once from MySQL, passed to every worker
 
 function arg(name, def) {
   const i = process.argv.indexOf(`--${name}`);
@@ -63,6 +65,7 @@ async function main() {
   await pool.end();
 
   const symbols = rows.map((r) => r.symbol);
+  ACCESS_TOKEN = await getAccessToken(); // fresh Fyers token for this run
   log('enrich start', { date, resolution, contracts: symbols.length, onlyMissing });
 
   let ok = 0, failed = 0;
@@ -72,7 +75,7 @@ async function main() {
       process.execPath,
       [BACKFILL, '--symbol', s, '--from', date, '--to', date,
        '--resolution', resolution, '--oi-only', '--config', config],
-      { stdio: 'inherit' },
+      { stdio: 'inherit', env: { ...process.env, FYERS_ACCESS_TOKEN: ACCESS_TOKEN } },
     );
     if (res.status === 0) ok++;
     else { failed++; log('enrich contract failed', { symbol: s, status: res.status }); }

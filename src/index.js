@@ -2,6 +2,7 @@ import { config } from './config.js';
 import { log } from './logger.js';
 import { pool } from './db.js';
 import { MarketSocket } from './wsClient.js';
+import { RedisFeed } from './redisFeed.js';
 import { normalize } from './normalizer.js';
 import { TickWriter } from './writer.js';
 import { Projector, sessionStart } from './projector.js';
@@ -80,14 +81,15 @@ async function main() {
   // 2) Recover current session from ticks before accepting live traffic.
   await recoverSession();
 
-  // 3) Start ingesting.
-  const socket = new MarketSocket({
-    onMessage: async (msg) => {
-      const tick = await normalize(msg);
-      if (tick) writer.enqueue(tick);
-    },
-  });
-  socket.start();
+  // 3) Start ingesting. Feed source is selectable: 'redis' (direct, default) or
+  //    'ws' (via the api.vtrader.in gateway). Same onMessage contract.
+  const onMessage = async (msg) => {
+    const tick = await normalize(msg);
+    if (tick) writer.enqueue(tick);
+  };
+  const feed = config.feed === 'ws' ? new MarketSocket({ onMessage }) : new RedisFeed({ onMessage });
+  log.info('feed source', { source: config.feed === 'ws' ? 'ws:' + config.ws.url : 'redis:' + config.redis.host + ':' + config.redis.port });
+  feed.start();
 
   // 4) Periodic tick flush + candle recompute.
   const flushTimer = setInterval(() => writer.flush().catch(() => {}), config.engine.tickFlushMs);
@@ -112,7 +114,7 @@ async function main() {
     clearInterval(recomputeTimer);
     clearInterval(rollupTimer);
     clearInterval(statTimer);
-    socket.stop();
+    feed.stop();
     try {
       await writer.flush();
       await recomputeRecent();

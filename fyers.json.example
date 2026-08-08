@@ -1,8 +1,6 @@
 {
-  "access_token": "<your access token>",
-  "userId": "XV00439",
-  "apiKey": "<api-key>",
-  "secretKey": "<secret key>",
+  "apiKey": "Y3DZ1GQ4JE-200",
   "maxRequestsPerSecond": 3,
-  "maxRetries": 5
+  "maxRetries": 5,
+  "_note": "access_token is NO LONGER stored here — it is read at runtime from MySQL user_broker (user_id 32, broker FYERS). Only the static apiKey (app_id) and tuning knobs live here. apiKey can also be set via FYERS_API_KEY env instead of this file."
 }

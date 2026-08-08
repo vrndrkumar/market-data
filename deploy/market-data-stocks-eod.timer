@@ -1,0 +1,15 @@
+[Unit]
+Description=Run market-data stock EOD job (weekdays after close)
+
+[Timer]
+# Server clock is IST. Fires 16:30 IST, Monday-Friday (after the index/option
+# EOD backfill at 16:00, so the two Fyers jobs don't share the rate limit).
+OnCalendar=Mon-Fri 16:30:00
+# Persistent=false: do NOT auto-run a missed occurrence on enable/boot (avoids
+# surprise catch-up runs during market hours). Gap-aware backfill fills any
+# skipped day on the next scheduled run.
+Persistent=false
+Unit=market-data-stocks-eod.service
+
+[Install]
+WantedBy=timers.target

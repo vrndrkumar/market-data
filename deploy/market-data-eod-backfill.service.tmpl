@@ -1,0 +1,12 @@
+[Unit]
+Description=market-data EOD index+option Fyers 1m backfill (accurate close + volume + OI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__NODE__ scripts/eod_backfill.js
+Environment=NODE_ENV=production
+TimeoutStartSec=2h

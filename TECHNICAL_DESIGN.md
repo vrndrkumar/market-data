@@ -130,7 +130,12 @@ market-data/
 ├── scripts/
 │   ├── fyers_backfill.js         # THE historical backfill utility (single file)
 │   ├── backfill_options.js       # driver: enumerate option contracts (ATM band) + backfill each
+│   ├── backfill_stocks.js        # driver: read MySQL stock_mstr + backfill each equity 15m
 │   ├── rollup.js                 # one-time populate of materialized rollup tables from 1m history
+│   ├── rollup_stocks.js          # populate stock rollups (30m/1h/4h/1d) from the 15m base
+│   ├── confirm_service.js       # per-minute Fyers-exact 1m for traded symbols (NIFTY/SENSEX + ATM±1)
+│   ├── eod_backfill.js          # EOD: index+option Fyers 1m (ATM±20, remaining expiries) + rollups
+│   ├── fyers_auth.js (src/)     # reads the daily Fyers access_token from MySQL user_broker
 │   ├── enrich_oi.js              # EOD Open-Interest enrichment for the day's options
 │   ├── probe.js                  # WS feed probe (prints raw ticks + session decision)
 │   ├── testIngest.js             # one-shot end-to-end tick ingest test
@@ -179,6 +184,7 @@ Read by `src/config.js` (via `dotenv`) for the engine, API, migrate, EOD, and by
 | `DROP_TICKS_OUTSIDE_SESSION` | `true` | Discard ticks outside 09:15–15:30 (production = true) |
 | `API_PORT` | `8080` | Candle API port |
 | `API_HOST` | `0.0.0.0` | Candle API bind address |
+| `MYSQL_HOST`/`MYSQL_PORT`/`MYSQL_DB`/`MYSQL_USER`/`MYSQL_PASSWORD` | `164.52.201.122`/`3306`/`knowingly_trade`/`root`/… | Stock master DB (for `backfill-stocks`) |
 
 > **Gotcha:** `dotenv` treats an unquoted `#` as the start of a comment. `PGPASSWORD=Vtrader@#2026` silently becomes `Vtrader@`. Always quote passwords containing special characters: `PGPASSWORD="Vtrader@#2026"`.
 
@@ -206,6 +212,19 @@ Read only by `scripts/fyers_backfill.js` (path configurable via `--config`, defa
 | `maxRetries` | Max retry attempts per request (default 5) |
 
 The Fyers auth header is constructed as: `Authorization: <apiKey>:<access_token>`.
+
+**Access token is NOT hardcoded.** It rotates daily (refreshed in the DB ~09:10
+IST by an external process). Every Fyers script reads it fresh at runtime from
+MySQL via `src/fyers_auth.js`:
+```sql
+SELECT login_token FROM user_broker WHERE user_id = 32 AND broker_name = 'FYERS';
+-- login_token is JSON: {"access_token":"…","refresh_token":"…","s":"ok"}
+```
+The static `apiKey` (app_id) comes from `FYERS_API_KEY` (env) or `fyers.json`.
+Drivers (`backfill_options`, `backfill_stocks`, `enrich_oi`, EOD) fetch the token
+**once** and pass it to the per-symbol workers via `FYERS_ACCESS_TOKEN`, so it's a
+single DB read per run and always current. Config: `FYERS_USER_ID` (32),
+`FYERS_BROKER_NAME` (FYERS), `MYSQL_AUTH_DB` (defaults to `MYSQL_DB`).
 
 ---
 
@@ -287,6 +306,24 @@ same `(instrument_id, bucket_start)` unique index.
 
 `candles_1m` remains the single source of truth; the rollup tables are a
 derived, always-reproducible cache.
+
+### 5.4c Stocks (equities) — separate 15-minute base
+
+Equities are a large, distinct universe, so they live in their **own** tables
+(`sql/005_stocks.sql`), keeping the index/option tables lean:
+
+- **Base = 15-minute** (`stock_candles_15m`), sourced **natively from Fyers**
+  (`--resolution 15`) from 2020 — far smaller than 1m over long history.
+- **Rollups** `stock_candles_30m/60m/240m/1d` are derived from the 15m base by
+  `refresh_stock_rollups()`. Timeframes **below 15m are not available** for stocks.
+- **No live pipeline** — stocks are backfilled at EOD (`backfill_stocks.js`),
+  then rolled up (`rollup_stocks.js`).
+- The stock list comes from **MySQL** (`stock_mstr`, active `EQUITY` rows); the
+  driver converts each bare NSE symbol to `NSE:<SYM>-EQ`.
+- **API routing:** a symbol whose `instrument_type = 'EQUITY'` is served from the
+  `stock_candles_*` tables automatically (same `/candles` and `/data/candle`
+  endpoints, same response format). Requesting a sub-15m timeframe for a stock
+  returns an empty candle list.
 
 ### 5.5 `get_candles()` — the rollup function (`sql/002_functions.sql`)
 
@@ -906,13 +943,26 @@ GET /health                                   -> {ok, ts}
 GET /symbols?underlying=&type=                -> {count, symbols[]}
 GET /candles?symbol=&tf=&from=&to=&limit=     -> {symbol, tf, count, candles[{t,o,h,l,c,v,oi,n,final}]}
 GET /data/candle?symbol=&from=&to=&frequency= -> {candles[{time,open,high,low,close,volume,oi,n,final}]}  (legacy-compatible)
+
+Manual data-fill service (UI/Postman):
+POST /fill  {from,to,symbol,resolution?,overwrite?,onlyMissing?,options?,expiry?,band?} -> {jobId,poll}
+GET  /fill/jobs?limit=       -> recent runs (history)
+GET  /fill/:id               -> job status + summary + counts
+GET  /fill/:id/symbols?status=invalid -> per-symbol log
+GET  /fill/:id/report        -> counts + problem symbols (invalid/no_data/error + reason)
+  symbol: index (NIFTY) | contract (SENSEX_16JUL26_PE_76200) | equity (TCS-EQ).
+  options:true on an index enumerates ATM±band across expiry (all-remaining|current-month|DDMONYY).
+  Auth: header x-api-key required if FILL_API_KEY is set. Logged in fill_jobs/fill_symbol_log + logs/fill-<id>.log.
 ```
 
 **Legacy compatibility (`/data/candle`).** Matches the old vtrader candle API so
 existing algos work unchanged:
 - Params: `symbol` (bare index names like `NIFTY` map to `INDEX_NIFTY`), `from`/`to`
-  as `yyyy-mm-dd` (`to` inclusive), `frequency` (Fyers-style: `15`, `60`, `D`, …).
-  `userId` / `brokerName` are accepted and ignored.
+  as `yyyy-mm-dd` (`to` inclusive), `frequency` (Fyers-style: `15`, `60`, `D`,
+  **`1W`** weekly, **`1M`** monthly). `userId` / `brokerName` are accepted and ignored.
+  Note `1M` (capital) is monthly; `1`/minutes are minute bars.
+- **Weekly / monthly** are rolled up on demand from the daily table (weeks start
+  Monday, months on the 1st) — for indices, options, and stocks alike.
 - Response: `{ "candles": [ { time (epoch seconds), open, high, low, close, volume, oi } ] }`
   — identical keys/format to the old API, with `oi` added.
 - Bare index names are also accepted on `/candles`. Timestamps already align:
@@ -927,6 +977,8 @@ npm run backfill         # node scripts/fyers_backfill.js  (one symbol)
 npm run backfill-options # node scripts/backfill_options.js (option chain, ATM band)
 npm run enrich-oi        # node scripts/enrich_oi.js  (EOD OI enrichment)
 npm run rollup           # node scripts/rollup.js  (populate materialized rollup tables)
+npm run backfill-stocks  # node scripts/backfill_stocks.js (equity 15m from MySQL list)
+npm run rollup-stocks    # node scripts/rollup_stocks.js (stock rollups from 15m base)
 npm test           # node test/aggregator.test.js
 ```
 

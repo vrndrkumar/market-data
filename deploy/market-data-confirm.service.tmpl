@@ -1,0 +1,17 @@
+[Unit]
+Description=market-data per-minute Fyers confirm service (exact 1m for traded symbols)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__NODE__ scripts/confirm_service.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

@@ -14,6 +14,20 @@ export function tfToTable(tf) {
   return M[s] || null;
 }
 
+// Map a timeframe token to a MATERIALIZED stock rollup table, or null if not
+// available for stocks. Stocks use a 15-minute base, so only >= 15m exists.
+export function tfToStockTable(tf) {
+  const s = String(tf || '').trim().toLowerCase();
+  const M = {
+    '15m': 'stock_candles_15m', '15': 'stock_candles_15m',
+    '30m': 'stock_candles_30m', '30': 'stock_candles_30m',
+    '1h': 'stock_candles_60m', '60m': 'stock_candles_60m', '60': 'stock_candles_60m',
+    '4h': 'stock_candles_240m', '240m': 'stock_candles_240m', '240': 'stock_candles_240m',
+    '1d': 'stock_candles_1d', daily: 'stock_candles_1d', day: 'stock_candles_1d', d: 'stock_candles_1d',
+  };
+  return M[s] || null;
+}
+
 // Map a timeframe token to a Postgres INTERVAL string.
 // Supports arbitrary values: 1m,2m,3m,5m,15m,30m,45m,1h,4h,1d,daily, etc.
 export function tfToInterval(tf) {

@@ -15,16 +15,35 @@ function minutesOfDayIST(date) {
   return h * 60 + m;
 }
 
+// Weekday (Mon..Sun) in the session timezone.
+const wdFmt = new Intl.DateTimeFormat('en-US', {
+  timeZone: config.session.tz,
+  weekday: 'short',
+});
+const WEEKEND = new Set(['Sat', 'Sun']);
+
 function toMinutes(hhmm) {
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + m;
 }
 
 const START = toMinutes(config.session.start); // 09:15 -> 555
-const END = toMinutes(config.session.end); // 15:30 -> 930
+const END = toMinutes(config.session.end); // 15:40 (CAS) -> 940
 
-// Regular session only. Close candle at END; first tick at/after START opens.
+// Is `date` a real trading day? NSE/BSE trade Mon-Fri; weekends host mock/test
+// sessions that publish junk data, so (when tradingDaysOnly) we treat Sat/Sun
+// as non-trading. Holidays are not modeled here — the upstream feed simply
+// carries no real ticks on those days.
+export function isTradingDay(date = new Date()) {
+  if (!config.session.tradingDaysOnly) return true;
+  return !WEEKEND.has(wdFmt.format(date));
+}
+
+// Regular session only, on trading days. Close candle at END; first tick
+// at/after START opens. Weekends are rejected outright so mock-session ticks
+// never enter the store.
 export function inSession(date) {
+  if (!isTradingDay(date)) return false;
   const mo = minutesOfDayIST(date);
   return mo >= START && mo < END;
 }

@@ -1,0 +1,13 @@
+[Unit]
+Description=market-data stock EOD (backfill today's 15m + refresh stock rollups)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__NODE__ scripts/eod_stocks.js
+Environment=NODE_ENV=production
+# stocks: ~1,800 symbols; allow a long run
+TimeoutStartSec=3h

@@ -45,30 +45,41 @@ rm -rf "$APP_DIR/node_modules"
 ( cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund )
 
 # 5) create DB + schema (idempotent)
-echo ">> applying schema (npm run migrate)"
-( cd "$APP_DIR" && npm run migrate )
+#    Skip with SKIP_MIGRATE=1 when the schema already exists and the connecting
+#    user isn't the table owner (re-running DDL would fail "must be owner of
+#    table ..."). The app only needs DML rights, not ownership, so skipping is
+#    safe once the schema is in place.
+if [ "${SKIP_MIGRATE:-0}" = "1" ]; then
+  echo ">> SKIP_MIGRATE=1 -> skipping schema migration"
+else
+  echo ">> applying schema (npm run migrate)"
+  ( cd "$APP_DIR" && npm run migrate )
+fi
 
 # 6) hand the whole app (incl. node_modules) to the service user
 chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"
 
 # 7) install + (re)start systemd services
 echo ">> installing systemd units"
-for svc in engine api eod; do
+for svc in engine api confirm eod eod-backfill stocks-eod; do
   sed "s#__NODE__#$NODE_BIN#g; s#__DIR__#$APP_DIR#g; s#__USER__#$SVC_USER#g" \
     "deploy/market-data-$svc.service.tmpl" > "/etc/systemd/system/market-data-$svc.service"
 done
-# EOD timer (fires 15:45 IST on weekdays); no placeholders.
-cp deploy/market-data-eod.timer /etc/systemd/system/market-data-eod.timer
+# Timers (no placeholders): tick finalize (15:45), index/option Fyers backfill
+# (16:00), stock EOD backfill/rollup (16:30).
+cp deploy/market-data-eod.timer          /etc/systemd/system/market-data-eod.timer
+cp deploy/market-data-eod-backfill.timer /etc/systemd/system/market-data-eod-backfill.timer
+cp deploy/market-data-stocks-eod.timer   /etc/systemd/system/market-data-stocks-eod.timer
 
 systemctl daemon-reload
-systemctl enable market-data-engine market-data-api
-systemctl restart market-data-engine market-data-api
-systemctl enable --now market-data-eod.timer
+systemctl enable market-data-engine market-data-api market-data-confirm
+systemctl restart market-data-engine market-data-api market-data-confirm
+systemctl enable --now market-data-eod.timer market-data-eod-backfill.timer market-data-stocks-eod.timer
 
 sleep 2
 echo
-systemctl --no-pager --lines=0 status market-data-engine market-data-api || true
-systemctl --no-pager list-timers market-data-eod.timer || true
+systemctl --no-pager --lines=0 status market-data-engine market-data-api market-data-confirm || true
+systemctl --no-pager list-timers 'market-data-*.timer' || true
 echo
 echo ">> done. Services auto-restart on crash and start on boot."
 echo "   live logs : journalctl -u market-data-engine -f"
