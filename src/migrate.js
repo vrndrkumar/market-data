@@ -1,6 +1,6 @@
 // Applies the schema to TimescaleDB. Creates the target database if missing
 // (requires the connecting role to have CREATEDB), then runs sql/*.sql in order.
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
@@ -8,10 +8,6 @@ import { config } from './config.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const sqlDir = join(__dir, '..', 'sql');
-const FILES = [
-  '001_schema.sql', '002_functions.sql', '003_oi.sql',
-  '004_rollup.sql', '005_stocks.sql', '006_fill_log.sql', '007_confirmed.sql',
-];
 
 async function ensureDatabase() {
   const admin = new pg.Client({
@@ -52,7 +48,11 @@ async function run() {
     database: config.db.database,
   });
   await client.connect();
-  for (const f of FILES) {
+  // Apply every sql/NNN_*.sql in numeric order (auto-picks up new migrations).
+  const files = (await readdir(sqlDir))
+    .filter((f) => /^\d+.*\.sql$/.test(f))
+    .sort();
+  for (const f of files) {
     const sql = await readFile(join(sqlDir, f), 'utf8');
     console.log(`applying ${f} ...`);
     await client.query(sql);

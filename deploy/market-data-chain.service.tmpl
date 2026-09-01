@@ -1,0 +1,19 @@
+[Unit]
+Description=market-data per-minute option-chain capture (Fyers options-chain-v3 + greeks)
+After=network-online.target postgresql.service mysql.service
+Wants=network-online.target
+# Never give up restarting — a crash-loop must not leave the service dead+idle.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__NODE__ scripts/chain_service.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

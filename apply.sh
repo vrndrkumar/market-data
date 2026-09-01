@@ -3,7 +3,7 @@
 # Usage: ./apply.sh
 set -euo pipefail
 
-HOST="${PGHOST:-164.52.201.122}"
+HOST="${PGHOST:-127.0.0.1}"
 PORT="${PGPORT:-5432}"
 DB="${PGDATABASE:-vtrader}"
 USER="${PGUSER:-vtrader}"

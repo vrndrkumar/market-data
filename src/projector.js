@@ -39,7 +39,12 @@ export class Projector {
         SELECT instrument_id, ts, ltp, b,
           CASE
             WHEN cum_volume IS NULL OR prev_cum IS NULL THEN 0
-            WHEN cum_volume < prev_cum THEN cum_volume         -- session reset
+            -- A decrease is an out-of-order / stale snapshot (the option feed
+            -- delivers several updates per second, not strictly ordered), NOT a
+            -- real reset — so ignore it. Adding the full cum_volume here inflated
+            -- volume by orders of magnitude. True daily resets happen at session
+            -- open, where prev_cum is NULL and vdelta is already 0.
+            WHEN cum_volume < prev_cum THEN 0
             ELSE cum_volume - prev_cum
           END AS vdelta
         FROM d

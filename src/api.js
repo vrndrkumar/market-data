@@ -10,6 +10,7 @@ import { compute, canonicalName, INDICATORS } from './indicators.js';
 import { symbolSearch } from './symbol_search.js';
 import { fetchQuotes } from './fyers_client.js';
 import { fyersFromMaster } from './master.js';
+import { refreshIndexMaster, startIndexMasterRefresh, resolveIndexSymbol } from './index_master.js';
 
 const app = Fastify({ logger: false, bodyLimit: 1_048_576 });
 const FILL_WORKER = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'fill_worker.js');
@@ -29,16 +30,10 @@ app.addHook('onRequest', (req, reply, done) => {
   done();
 });
 
-// Bare index names (as used by the legacy API) -> stored symbols.
-const SYMBOL_ALIAS = {
-  NIFTY: 'INDEX_NIFTY',
-  BANKNIFTY: 'INDEX_BANKNIFTY',
-  SENSEX: 'INDEX_SENSEX',
-  FINNIFTY: 'INDEX_FINNIFTY',
-  MIDCPNIFTY: 'INDEX_MIDCPNIFTY',
-  BANKEX: 'INDEX_BANKEX',
-};
-const resolveSymbol = (s) => SYMBOL_ALIAS[String(s || '').toUpperCase()] || s;
+// Bare index names/names -> stored symbols, sourced from the MySQL index_mstr
+// table (see index_master.js). Anything not a known index (e.g. option symbols)
+// is passed through unchanged.
+const resolveSymbol = (s) => resolveIndexSymbol(s) || s;
 
 // Legacy `frequency` (Fyers-style) -> new tf token. Digits => minutes.
 // NOTE: '1M' (capital M) is MONTHLY per Fyers; '1m'/'1' is 1-minute.
@@ -193,6 +188,163 @@ app.get('/data/search', async (req, reply) => {
     underlying: req.query.underlying || null,
   });
   return { query: String(q), count: results.length, results };
+});
+
+// -------- Option expiries for an underlying ------------------------------
+// Returns the distinct option expiries for an index that are on/after a given
+// date — used by the simulator to populate its expiry picker instead of
+// hardcoding. `date` is the as-of / simulation date (defaults to today IST).
+//
+//   /data/expiries?symbol=NIFTY&date=2026-08-19
+//   /data/expiries?index=SENSEX&from=2026-08-19   (index/from are accepted too)
+app.get('/data/expiries', async (req, reply) => {
+  const raw = req.query.symbol ?? req.query.index ?? req.query.underlying;
+  if (!raw) return reply.code(400).send({ error: 'symbol (index) is required' });
+  // Options are keyed by the bare underlying (NIFTY, SENSEX, …); strip any
+  // INDEX_ prefix and uppercase so NIFTY / INDEX_NIFTY / nifty all work.
+  let und = String(raw).trim().toUpperCase();
+  if (und.startsWith('INDEX_')) und = und.slice(6);
+
+  const istToday = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  const date = req.query.date ?? req.query.from ?? istToday;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
+    return reply.code(400).send({ error: 'date must be yyyy-mm-dd' });
+  }
+
+  const { rows } = await query(
+    `SELECT DISTINCT expiry
+       FROM instruments
+      WHERE underlying = $1
+        AND instrument_type = 'OPTION'
+        AND expiry >= $2::date
+      ORDER BY expiry`,
+    [und, date],
+  );
+
+  // Each expiry: ISO date + the token used in option symbols (e.g. 20AUG26)
+  // + a display label, so the client can render it and build symbols like
+  // NIFTY_20AUG26_CE_25050 without reformatting.
+  const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const expiries = rows.map((r) => {
+    const [y, m, d] = String(r.expiry).split('-');
+    const mon = MON[Number(m) - 1];
+    return { date: r.expiry, token: `${d}${mon}${y.slice(2)}`, label: `${d} ${mon}` };
+  });
+  return { symbol: und, from: String(date), count: expiries.length, expiries };
+});
+
+// -------- Option-chain snapshot (as-of a date+time) ----------------------
+// The whole chain for an index+expiry at a point in time — one call instead of
+// N per-strike candle calls. Served primarily from the per-minute snapshot table
+// option_chain_1m (has greeks, OI, OI-change, bid/ask); for instants before that
+// capture began it falls back to candles_1m (ltp/oi only). Also returns index
+// spot, India VIX and the ATM strike. Used by the simulator's option-chain grid.
+//
+//   /data/option-chain?symbol=NIFTY&expiry=2026-08-25&date=2026-08-19&time=09:15
+// (date defaults to today IST, time defaults to 15:30)
+app.get('/data/option-chain', async (req, reply) => {
+  const raw = req.query.symbol ?? req.query.index ?? req.query.underlying;
+  if (!raw) return reply.code(400).send({ error: 'symbol (index) is required' });
+  let und = String(raw).trim().toUpperCase();
+  if (und.startsWith('INDEX_')) und = und.slice(6);
+
+  const expiry = req.query.expiry;
+  if (!expiry || !/^\d{4}-\d{2}-\d{2}$/.test(String(expiry))) {
+    return reply.code(400).send({ error: 'expiry (yyyy-mm-dd) is required' });
+  }
+  const istToday = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  const date = req.query.date ?? istToday;
+  const time = req.query.time ?? '15:30';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || !/^\d{2}:\d{2}$/.test(String(time))) {
+    return reply.code(400).send({ error: 'date must be yyyy-mm-dd and time HH:MM' });
+  }
+  const atDate = new Date(`${date}T${time}:00+05:30`);
+  if (isNaN(atDate)) return reply.code(400).send({ error: 'invalid date/time' });
+  const atIso = atDate.toISOString();
+
+  // 1) Prefer the rich per-minute chain snapshot (greeks/OI/bid-ask).
+  const { rows: snap } = await query(
+    `SELECT DISTINCT ON (i.instrument_id)
+            i.symbol, i.strike, i.option_type,
+            oc.ltp, oc.bid, oc.ask, oc.oi, oc.oi_change, oc.prev_oi, oc.volume,
+            oc.delta, oc.gamma, oc.theta, oc.vega, oc.iv, oc.bucket_start AS at
+       FROM instruments i
+       JOIN option_chain_1m oc
+         ON oc.instrument_id = i.instrument_id AND oc.bucket_start <= $3::timestamptz
+      WHERE i.underlying = $1 AND i.instrument_type = 'OPTION' AND i.expiry = $2::date
+      ORDER BY i.instrument_id, oc.bucket_start DESC`,
+    [und, expiry, atIso],
+  );
+
+  let rows = snap;
+  let source = 'chain_snapshot';
+  let spot = null;
+  let vix = null;
+
+  if (snap.length) {
+    const { rows: u } = await query(
+      `SELECT spot, india_vix FROM option_chain_underlying_1m
+        WHERE underlying = $1 AND bucket_start <= $2::timestamptz
+        ORDER BY bucket_start DESC LIMIT 1`,
+      [und, atIso],
+    );
+    if (u.length) { spot = u[0].spot != null ? Number(u[0].spot) : null; vix = u[0].india_vix != null ? Number(u[0].india_vix) : null; }
+  } else {
+    // 2) Fallback: OHLC candles (no greeks/bid-ask) for pre-capture instants.
+    source = 'candles_fallback';
+    const { rows: fb } = await query(
+      `SELECT DISTINCT ON (i.instrument_id)
+              i.symbol, i.strike, i.option_type,
+              c.close AS ltp, c.oi, c.volume, c.bucket_start AS at
+         FROM instruments i
+         JOIN candles_1m c
+           ON c.instrument_id = i.instrument_id AND c.bucket_start <= $3::timestamptz
+        WHERE i.underlying = $1 AND i.instrument_type = 'OPTION' AND i.expiry = $2::date
+        ORDER BY i.instrument_id, c.bucket_start DESC`,
+      [und, expiry, atIso],
+    );
+    rows = fb;
+    const { rows: spotRows } = await query(
+      `SELECT c.close FROM candles_1m c JOIN instruments i USING (instrument_id)
+        WHERE i.symbol = $1 AND c.bucket_start <= $2::timestamptz
+        ORDER BY c.bucket_start DESC LIMIT 1`,
+      [`INDEX_${und}`, atIso],
+    );
+    spot = spotRows.length ? Number(spotRows[0].close) : null;
+  }
+
+  // Format a timestamp as IST "YYYY-MM-DD HH:MM" for human/UI use.
+  const istStr = (d) => (d == null ? null : new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(new Date(d)).replace(',', ''));
+
+  // Pivot CE/PE onto one row per strike. `at` = UTC ISO (snapshot time),
+  // `at_ist` = same instant in IST for readability.
+  const leg = (r) => (source === 'chain_snapshot'
+    ? { symbol: r.symbol, ltp: r.ltp, bid: r.bid, ask: r.ask, oi: r.oi, oi_change: r.oi_change, prev_oi: r.prev_oi, volume: r.volume, delta: r.delta, gamma: r.gamma, theta: r.theta, vega: r.vega, iv: r.iv, at: r.at, at_ist: istStr(r.at) }
+    : { symbol: r.symbol, ltp: r.ltp, oi: r.oi, volume: r.volume, at: r.at, at_ist: istStr(r.at) });
+  const byStrike = new Map();
+  for (const r of rows) {
+    const k = Number(r.strike);
+    if (!byStrike.has(k)) byStrike.set(k, { strike: k, call: null, put: null });
+    if (r.option_type === 'CE') byStrike.get(k).call = leg(r);
+    else if (r.option_type === 'PE') byStrike.get(k).put = leg(r);
+  }
+  const chain = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
+
+  // ATM = strike closest to spot.
+  let atm = null;
+  if (spot != null && chain.length) {
+    atm = chain.reduce((best, c) =>
+      Math.abs(c.strike - spot) < Math.abs(best - spot) ? c.strike : best, chain[0].strike);
+  }
+
+  return { symbol: und, expiry: String(expiry), at: atIso, at_ist: istStr(atDate), source, spot, india_vix: vix, atm, count: chain.length, chain };
 });
 
 // -------- New-format endpoint --------------------------------------------
@@ -485,13 +637,23 @@ app.get('/fill/jobs', async (req) => {
   return { count: rows.length, jobs: rows };
 });
 
+// Parse a numeric path id, or null if it isn't a positive integer.
+const parseId = (v) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+
 app.get('/fill/:id', async (req, reply) => {
-  const { rows } = await query('SELECT * FROM fill_jobs WHERE id = $1', [Number(req.params.id)]);
+  const id = parseId(req.params.id);
+  if (id === null) return reply.code(400).send({ error: 'id must be a positive integer' });
+  const { rows } = await query('SELECT * FROM fill_jobs WHERE id = $1', [id]);
   if (!rows.length) return reply.code(404).send({ error: 'job not found' });
   return rows[0];
 });
 
-app.get('/fill/:id/symbols', async (req) => {
+app.get('/fill/:id/symbols', async (req, reply) => {
+  const id = parseId(req.params.id);
+  if (id === null) return reply.code(400).send({ error: 'id must be a positive integer' });
   const status = req.query.status || null;
   const limit = Math.min(Number(req.query.limit || 2000), 50000);
   const { rows } = await query(
@@ -499,14 +661,15 @@ app.get('/fill/:id/symbols', async (req) => {
        FROM fill_symbol_log
       WHERE job_id = $1 AND ($2::text IS NULL OR status = $2)
       ORDER BY status, symbol LIMIT $3`,
-    [Number(req.params.id), status, limit],
+    [id, status, limit],
   );
   return { count: rows.length, symbols: rows };
 });
 
 // Invalid/incorrect-symbol report for a job.
-app.get('/fill/:id/report', async (req) => {
-  const id = Number(req.params.id);
+app.get('/fill/:id/report', async (req, reply) => {
+  const id = parseId(req.params.id);
+  if (id === null) return reply.code(400).send({ error: 'id must be a positive integer' });
   const { rows: counts } = await query(
     'SELECT status, count(*)::int AS n FROM fill_symbol_log WHERE job_id = $1 GROUP BY status ORDER BY status',
     [id],
@@ -522,6 +685,8 @@ app.get('/fill/:id/report', async (req) => {
 
 const start = async () => {
   await pool.query('SELECT 1');
+  await refreshIndexMaster().catch((e) => log.error('index-master init failed', { err: e.message }));
+  startIndexMasterRefresh();
   await symbolSearch.init().catch((e) => log.error('symbol-search init failed', { err: e.message }));
   await app.listen({ port: config.api.port, host: config.api.host });
   log.info('candle API listening', { port: config.api.port });

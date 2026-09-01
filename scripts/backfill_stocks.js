@@ -63,7 +63,7 @@ async function loadFromInstruments() {
 async function loadSymbols() {
   if (source === 'instruments') return loadFromInstruments();
   const conn = await mysql.createConnection({
-    host: process.env.MYSQL_HOST || '164.52.201.122',
+    host: process.env.MYSQL_HOST || '127.0.0.1',
     port: Number(process.env.MYSQL_PORT || 3306),
     user: process.env.MYSQL_USER || 'root',
     password: process.env.MYSQL_PASSWORD || '',

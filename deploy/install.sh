@@ -61,7 +61,7 @@ chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"
 
 # 7) install + (re)start systemd services
 echo ">> installing systemd units"
-for svc in engine api confirm eod eod-backfill stocks-eod; do
+for svc in engine api confirm chain eod eod-backfill stocks-eod; do
   sed "s#__NODE__#$NODE_BIN#g; s#__DIR__#$APP_DIR#g; s#__USER__#$SVC_USER#g" \
     "deploy/market-data-$svc.service.tmpl" > "/etc/systemd/system/market-data-$svc.service"
 done
@@ -72,13 +72,13 @@ cp deploy/market-data-eod-backfill.timer /etc/systemd/system/market-data-eod-bac
 cp deploy/market-data-stocks-eod.timer   /etc/systemd/system/market-data-stocks-eod.timer
 
 systemctl daemon-reload
-systemctl enable market-data-engine market-data-api market-data-confirm
-systemctl restart market-data-engine market-data-api market-data-confirm
+systemctl enable market-data-engine market-data-api market-data-confirm market-data-chain
+systemctl restart market-data-engine market-data-api market-data-confirm market-data-chain
 systemctl enable --now market-data-eod.timer market-data-eod-backfill.timer market-data-stocks-eod.timer
 
 sleep 2
 echo
-systemctl --no-pager --lines=0 status market-data-engine market-data-api market-data-confirm || true
+systemctl --no-pager --lines=0 status market-data-engine market-data-api market-data-confirm market-data-chain || true
 systemctl --no-pager list-timers 'market-data-*.timer' || true
 echo
 echo ">> done. Services auto-restart on crash and start on boot."

@@ -10,8 +10,9 @@
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
 
-export async function getAccessToken() {
-  const userId = Number(process.env.FYERS_USER_ID || 32);
+// Optional `userId` overrides FYERS_USER_ID — lets one service (e.g. the chain
+// capture) authenticate as a different Fyers account to spread the rate limit.
+export async function getAccessToken(userId = Number(process.env.FYERS_USER_ID || 32)) {
   const brokerName = process.env.FYERS_BROKER_NAME || 'FYERS';
 
   const conn = await mysql.createConnection({

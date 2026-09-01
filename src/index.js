@@ -6,6 +6,7 @@ import { RedisFeed } from './redisFeed.js';
 import { normalize } from './normalizer.js';
 import { TickWriter } from './writer.js';
 import { Projector, sessionStart } from './projector.js';
+import { refreshIndexMaster, startIndexMasterRefresh } from './index_master.js';
 
 const RECENT_WINDOW_MS = 3 * 60_000; // recompute the trailing 3 minutes each cycle
 const GRACE_MS = 3_000; // late-tick grace before a candle is marked final
@@ -77,6 +78,11 @@ async function main() {
 
   // 1) Verify DB connectivity up front.
   await pool.query('SELECT 1');
+
+  // 1b) Load the index master (which underlyings are 24x7 crypto) so the
+  //     normalizer can exempt them from the NSE session gate.
+  await refreshIndexMaster().catch((e) => log.error('index-master init failed', { err: e.message }));
+  startIndexMasterRefresh();
 
   // 2) Recover current session from ticks before accepting live traffic.
   await recoverSession();
